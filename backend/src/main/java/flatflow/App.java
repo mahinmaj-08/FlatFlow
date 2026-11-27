@@ -15,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.ZoneId;
 import java.util.Map;
 
 /**
@@ -37,11 +38,17 @@ public class App {
         db.createTables();
         AccountStore accounts = new SqliteAccountStore(db);
         HouseholdStore householdStore = new SqliteHouseholdStore(db);
+        ChoreStore choreStore = new SqliteChoreStore(db);
+        ExpenseStore expenseStore = new SqliteExpenseStore(db);
 
         // Processing block: services
         AuthService auth = new AuthService(accounts, new BcryptHasher(config.bcryptCost()),
                 config.tokenLifetimeHours(), Clock.systemUTC());
         HouseholdService households = new HouseholdService(householdStore, accounts, config.inviteCodeLength());
+        ChoreService chores = new ChoreService(choreStore, households);
+        ExpenseService expenses = new ExpenseService(expenseStore, new ExpenseSplitter(), households);
+        BalanceCalculator balances = new BalanceCalculator(expenseStore, householdStore);
+        ZoneId zone = config.zone();   // what "today" means for overdue chores
 
         // Web server
         ObjectMapper mapper = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
@@ -57,6 +64,9 @@ public class App {
         app.before("/api/*", new SessionChecker(auth));
         new AuthController(auth).register(app);
         new HouseholdController(households).register(app);
+        new ChoreController(chores, households, zone).register(app);
+        new ExpenseController(expenses, balances, households).register(app);
+        new DashboardController(chores, balances, households, zone).register(app);
 
         // Errors always come back as {"error": "..."}, which the frontend's api.js shows to the user
         app.exception(ApiException.class, (e, ctx) -> ctx.status(e.status()).json(Map.of("error", e.getMessage())));
