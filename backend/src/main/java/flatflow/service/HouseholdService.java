@@ -69,6 +69,16 @@ public class HouseholdService {
         return households.members(householdId);
     }
 
+    /** Stops a user from picking someone outside their household, e.g. as a chore assignee or a payer. */
+    public void requireMember(HouseholdUser me, Integer userId, String who) {
+        for (UserAccount member : households.members(me.getHouseholdId())) {
+            if (userId != null && member.id() == userId) {
+                return;
+            }
+        }
+        throw ApiException.badRequest(who + " must be a member of your household");
+    }
+
     private String newCode() {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < inviteCodeLength; i++) sb.append(CODE_CHARS.charAt(RANDOM.nextInt(CODE_CHARS.length())));
